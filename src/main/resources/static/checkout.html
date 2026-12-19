@@ -4,7 +4,6 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Checkout | Ecommerce</title>
-    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
     <style>
         :root {
             color-scheme: light;
@@ -82,9 +81,9 @@
 <body>
 <main>
     <header>
-        <div class="eyebrow">Ecommerce · Secure payment</div>
+        <div class="eyebrow">Ecommerce · Cash on delivery</div>
         <h1>Checkout</h1>
-        <p>Sign in, enter your shipping details, then complete your test payment with Razorpay.</p>
+        <p>Sign in, enter your shipping details, and pay cash when your order is delivered.</p>
     </header>
 
     <section class="card" id="login-panel">
@@ -129,8 +128,8 @@
                     <input name="country" maxlength="100" autocomplete="country-name" required>
                 </label>
             </div>
-            <button type="submit" id="pay-button">Place order and pay</button>
-            <p class="muted">Your cart must contain available items. Payment credentials are handled by Razorpay; your secret key is never sent to this page.</p>
+            <button type="submit" id="place-order-button">Place COD order</button>
+            <p class="muted">Your cart must contain available items. Pay for your order in cash when it arrives.</p>
         </form>
         <button type="button" class="secondary" id="signout-button">Sign out</button>
     </section>
@@ -142,9 +141,8 @@
     const loginPanel = document.getElementById("login-panel");
     const checkoutPanel = document.getElementById("checkout-panel");
     const statusMessage = document.getElementById("status");
-    const payButton = document.getElementById("pay-button");
+    const placeOrderButton = document.getElementById("place-order-button");
     let accessToken = null;
-    let pendingOrderId = null;
 
     function showStatus(message, kind = "") {
         statusMessage.textContent = message;
@@ -208,67 +206,24 @@
     document.getElementById("checkout-form").addEventListener("submit", async (event) => {
         event.preventDefault();
         const form = event.currentTarget;
-        payButton.disabled = true;
-        showStatus("Preparing your order…");
+        placeOrderButton.disabled = true;
+        showStatus("Placing your order…");
         try {
-            if (!pendingOrderId) {
-                const order = await request("/orders/checkout", {
-                    method: "POST",
-                    body: JSON.stringify(formValues(form))
-                });
-                pendingOrderId = order.id;
-            }
-
-            const payment = await request(`/orders/${pendingOrderId}/payment`, { method: "POST" });
-            if (!window.Razorpay) {
-                throw new Error("Razorpay Checkout did not load. Check your internet connection and try again.");
-            }
-
-            const checkout = new Razorpay({
-                key: payment.keyId,
-                amount: payment.amount,
-                currency: payment.currency,
-                name: "Ecommerce",
-                description: `Order #${payment.orderId}`,
-                order_id: payment.gatewayOrderId,
-                handler: async (result) => {
-                    showStatus("Payment received. Verifying it securely…");
-                    try {
-                        const verified = await request(`/orders/${payment.orderId}/payment/verify`, {
-                            method: "POST",
-                            body: JSON.stringify({
-                                razorpayPaymentId: result.razorpay_payment_id,
-                                razorpayOrderId: result.razorpay_order_id,
-                                razorpaySignature: result.razorpay_signature
-                            })
-                        });
-                        pendingOrderId = null;
-                        form.reset();
-                        showStatus(`Payment successful. Order #${verified.id} is ${verified.paymentStatus}.`, "success");
-                    } catch (error) {
-                        showStatus(`Payment verification failed: ${error.message}. Your order remains pending; do not pay again until you check its status.`, "error");
-                    }
-                },
-                modal: {
-                    ondismiss: () => showStatus(`Checkout closed. Order #${pendingOrderId} is still pending; you can try again.`)
-                },
-                theme: { color: "#24653a" }
+            const order = await request("/orders/checkout", {
+                method: "POST",
+                body: JSON.stringify(formValues(form))
             });
-            checkout.on("payment.failed", (result) => {
-                const reason = result.error && result.error.description;
-                showStatus(`Payment failed${reason ? `: ${reason}` : ""}. Your order remains pending; you can try again.`, "error");
-            });
-            checkout.open();
+            form.reset();
+            showStatus(`Order #${order.id} placed. Pay cash when it is delivered.`, "success");
         } catch (error) {
             showStatus(error.message, "error");
         } finally {
-            payButton.disabled = false;
+            placeOrderButton.disabled = false;
         }
     });
 
     document.getElementById("signout-button").addEventListener("click", () => {
         accessToken = null;
-        pendingOrderId = null;
         checkoutPanel.classList.add("hidden");
         loginPanel.classList.remove("hidden");
         showStatus("You have signed out.");

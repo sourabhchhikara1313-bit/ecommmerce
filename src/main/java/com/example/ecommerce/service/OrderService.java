@@ -54,6 +54,8 @@ public class OrderService {
 
         CustomerOrder order = new CustomerOrder();
         order.setUser(user);
+        order.setStatus(OrderStatus.PLACED);
+        order.setPaymentStatus(PaymentStatus.PENDING);
         order.setRecipientName(shippingAddress.recipientName().trim());
         order.setPhoneNumber(shippingAddress.phoneNumber().trim());
         order.setAddressLine1(shippingAddress.addressLine1().trim());
