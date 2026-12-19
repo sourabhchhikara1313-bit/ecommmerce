@@ -1,0 +1,278 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Checkout | Ecommerce</title>
+    <script src="https://checkout.razorpay.com/v1/checkout.js"></script>
+    <style>
+        :root {
+            color-scheme: light;
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            color: #17211b;
+            background: #f3f6f2;
+        }
+
+        * { box-sizing: border-box; }
+
+        body {
+            margin: 0;
+            min-height: 100vh;
+            padding: 48px 20px;
+            background: radial-gradient(circle at top left, #e1efdf, transparent 38%), #f3f6f2;
+        }
+
+        main { width: min(100%, 720px); margin: 0 auto; }
+        header { margin-bottom: 28px; }
+        .eyebrow { color: #477a53; font-size: .78rem; font-weight: 750; letter-spacing: .14em; text-transform: uppercase; }
+        h1 { margin: 8px 0; font-size: clamp(2rem, 6vw, 3rem); letter-spacing: -.05em; }
+        header p, .muted { color: #66736a; line-height: 1.6; }
+
+        .card {
+            padding: clamp(20px, 5vw, 34px);
+            border: 1px solid #e1e8e0;
+            border-radius: 20px;
+            background: #fff;
+            box-shadow: 0 18px 55px #213b2b12;
+        }
+
+        h2 { margin: 0 0 20px; font-size: 1.15rem; }
+        form { display: grid; gap: 16px; }
+        .fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+        .wide { grid-column: 1 / -1; }
+        label { display: grid; gap: 7px; color: #35433a; font-size: .9rem; font-weight: 650; }
+        input {
+            width: 100%;
+            min-height: 46px;
+            padding: 11px 12px;
+            border: 1px solid #d5ded5;
+            border-radius: 10px;
+            color: #17211b;
+            background: #fff;
+            font: inherit;
+        }
+        input:focus { outline: 3px solid #4d965333; border-color: #4d9653; }
+        button {
+            min-height: 48px;
+            padding: 12px 18px;
+            border: 0;
+            border-radius: 10px;
+            color: #fff;
+            background: #24653a;
+            font: inherit;
+            font-weight: 750;
+            cursor: pointer;
+        }
+        button:hover { background: #1d5530; }
+        button:disabled { opacity: .6; cursor: wait; }
+        .secondary { min-height: auto; padding: 4px 0; color: #477a53; background: transparent; font-size: .9rem; }
+        .secondary:hover { color: #1d5530; background: transparent; }
+        .status { min-height: 24px; margin: 16px 0 0; color: #35433a; line-height: 1.5; }
+        .status.error { color: #ad2929; }
+        .status.success { color: #24653a; }
+        .hidden { display: none; }
+
+        @media (max-width: 560px) {
+            body { padding: 30px 14px; }
+            .fields { grid-template-columns: 1fr; }
+            .wide { grid-column: auto; }
+        }
+    </style>
+</head>
+<body>
+<main>
+    <header>
+        <div class="eyebrow">Ecommerce · Secure payment</div>
+        <h1>Checkout</h1>
+        <p>Sign in, enter your shipping details, then complete your test payment with Razorpay.</p>
+    </header>
+
+    <section class="card" id="login-panel">
+        <h2>Sign in to your account</h2>
+        <form id="login-form">
+            <label>Email
+                <input name="email" type="email" autocomplete="username" required>
+            </label>
+            <label>Password
+                <input name="password" type="password" autocomplete="current-password" required>
+            </label>
+            <button type="submit">Sign in</button>
+        </form>
+    </section>
+
+    <section class="card hidden" id="checkout-panel">
+        <h2>Shipping address</h2>
+        <form id="checkout-form">
+            <div class="fields">
+                <label>Recipient name
+                    <input name="recipientName" maxlength="120" autocomplete="name" required>
+                </label>
+                <label>Phone number
+                    <input name="phoneNumber" type="tel" maxlength="30" autocomplete="tel" required>
+                </label>
+                <label class="wide">Address line 1
+                    <input name="addressLine1" maxlength="200" autocomplete="address-line1" required>
+                </label>
+                <label class="wide">Address line 2
+                    <input name="addressLine2" maxlength="200" autocomplete="address-line2">
+                </label>
+                <label>City
+                    <input name="city" maxlength="100" autocomplete="address-level2" required>
+                </label>
+                <label>State or province
+                    <input name="stateOrProvince" maxlength="100" autocomplete="address-level1" required>
+                </label>
+                <label>Postal code
+                    <input name="postalCode" maxlength="20" autocomplete="postal-code" required>
+                </label>
+                <label>Country
+                    <input name="country" maxlength="100" autocomplete="country-name" required>
+                </label>
+            </div>
+            <button type="submit" id="pay-button">Place order and pay</button>
+            <p class="muted">Your cart must contain available items. Payment credentials are handled by Razorpay; your secret key is never sent to this page.</p>
+        </form>
+        <button type="button" class="secondary" id="signout-button">Sign out</button>
+    </section>
+
+    <p class="status" id="status" role="status" aria-live="polite"></p>
+</main>
+
+<script>
+    const loginPanel = document.getElementById("login-panel");
+    const checkoutPanel = document.getElementById("checkout-panel");
+    const statusMessage = document.getElementById("status");
+    const payButton = document.getElementById("pay-button");
+    let accessToken = null;
+    let pendingOrderId = null;
+
+    function showStatus(message, kind = "") {
+        statusMessage.textContent = message;
+        statusMessage.className = `status ${kind}`;
+    }
+
+    async function request(url, options = {}) {
+        const response = await fetch(url, {
+            ...options,
+            headers: {
+                ...(options.body ? { "Content-Type": "application/json" } : {}),
+                ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+                ...options.headers
+            }
+        });
+        const text = await response.text();
+        let body = null;
+        if (text) {
+            try {
+                body = JSON.parse(text);
+            } catch {
+                body = text;
+            }
+        }
+        if (!response.ok) {
+            const detail = body && typeof body === "object"
+                ? body.detail || body.message || body.error
+                : body;
+            throw new Error(detail || `Request failed (${response.status})`);
+        }
+        return body;
+    }
+
+    function formValues(form) {
+        return Object.fromEntries(new FormData(form).entries());
+    }
+
+    document.getElementById("login-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        const button = form.querySelector("button");
+        button.disabled = true;
+        showStatus("Signing in…");
+        try {
+            const result = await request("/auth/login", {
+                method: "POST",
+                body: JSON.stringify(formValues(form))
+            });
+            accessToken = result.token;
+            loginPanel.classList.add("hidden");
+            checkoutPanel.classList.remove("hidden");
+            form.reset();
+            showStatus("Signed in. Make sure your cart has items before placing the order.", "success");
+        } catch (error) {
+            showStatus(error.message, "error");
+        } finally {
+            button.disabled = false;
+        }
+    });
+
+    document.getElementById("checkout-form").addEventListener("submit", async (event) => {
+        event.preventDefault();
+        const form = event.currentTarget;
+        payButton.disabled = true;
+        showStatus("Preparing your order…");
+        try {
+            if (!pendingOrderId) {
+                const order = await request("/orders/checkout", {
+                    method: "POST",
+                    body: JSON.stringify(formValues(form))
+                });
+                pendingOrderId = order.id;
+            }
+
+            const payment = await request(`/orders/${pendingOrderId}/payment`, { method: "POST" });
+            if (!window.Razorpay) {
+                throw new Error("Razorpay Checkout did not load. Check your internet connection and try again.");
+            }
+
+            const checkout = new Razorpay({
+                key: payment.keyId,
+                amount: payment.amount,
+                currency: payment.currency,
+                name: "Ecommerce",
+                description: `Order #${payment.orderId}`,
+                order_id: payment.gatewayOrderId,
+                handler: async (result) => {
+                    showStatus("Payment received. Verifying it securely…");
+                    try {
+                        const verified = await request(`/orders/${payment.orderId}/payment/verify`, {
+                            method: "POST",
+                            body: JSON.stringify({
+                                razorpayPaymentId: result.razorpay_payment_id,
+                                razorpayOrderId: result.razorpay_order_id,
+                                razorpaySignature: result.razorpay_signature
+                            })
+                        });
+                        pendingOrderId = null;
+                        form.reset();
+                        showStatus(`Payment successful. Order #${verified.id} is ${verified.paymentStatus}.`, "success");
+                    } catch (error) {
+                        showStatus(`Payment verification failed: ${error.message}. Your order remains pending; do not pay again until you check its status.`, "error");
+                    }
+                },
+                modal: {
+                    ondismiss: () => showStatus(`Checkout closed. Order #${pendingOrderId} is still pending; you can try again.`)
+                },
+                theme: { color: "#24653a" }
+            });
+            checkout.on("payment.failed", (result) => {
+                const reason = result.error && result.error.description;
+                showStatus(`Payment failed${reason ? `: ${reason}` : ""}. Your order remains pending; you can try again.`, "error");
+            });
+            checkout.open();
+        } catch (error) {
+            showStatus(error.message, "error");
+        } finally {
+            payButton.disabled = false;
+        }
+    });
+
+    document.getElementById("signout-button").addEventListener("click", () => {
+        accessToken = null;
+        pendingOrderId = null;
+        checkoutPanel.classList.add("hidden");
+        loginPanel.classList.remove("hidden");
+        showStatus("You have signed out.");
+    });
+</script>
+</body>
+</html>
